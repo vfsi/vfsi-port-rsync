@@ -33,19 +33,7 @@
 #endif
 
 #ifdef HAVE_SYS_UN_H
-#include <sys/un.h>
-#endif
-/* A checked parent is not sufficient on kernels whose bind() follows the
- * final symlink. Enable this fallback only for known no-follow backends.
- * illumos uses exclusive creation; that does not establish Oracle Solaris
- * behaviour even though both identify themselves as SunOS. */
-#if defined AT_FDCWD && defined O_NOFOLLOW && defined O_DIRECTORY && defined HAVE_SYS_UN_H \
- && (defined __linux__ || defined __FreeBSD__ || defined __OpenBSD__ \
-  || defined __DragonFly__ || defined RSYNC_TARGET_ILLUMOS)
-#define HAVE_NOFOLLOW_SOCKET_BIND 1
-#if defined __FreeBSD__ && defined HAVE_BINDAT
-#define USE_SOCKET_BINDAT 1
-#endif
+#include <sys/un.h>	/* for the socket+bind() fallback in do_mknod() */
 #endif
 #ifdef HAVE_SYS_ATTR_H
 #include <sys/attr.h>
