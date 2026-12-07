@@ -11,8 +11,8 @@ case "$#" in
     *) echo "usage: $0 [--headers-only]" >&2; exit 2 ;;
 esac
 
-VFSI_C_VERSION=0.3.27
-VFSI_C_SHA256=4b6d4ef88b871e7f8d986df512c740b76baba4386411da46898571ed5746f4fc
+VFSI_C_VERSION=0.3.28
+VFSI_C_SHA256=b3e2beaed43d6ef1565df9be5ff5bc5293ad979be54bd09f0d7b361b981bf789
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build_root=${VFSI_BUILD_DIR:-"$root/build-vfsi-c"}
 release_root="$build_root/vfsi-c-$VFSI_C_VERSION"
