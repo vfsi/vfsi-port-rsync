@@ -99,7 +99,7 @@ static uint64_t vfsi_hash(const char *s)
 }
 
 /* Probe once for either a matching key or its insertion point. */
-static struct vfsi_map_slot *vfsi_map_slot(const struct vfsi_map *map,
+static inline struct vfsi_map_slot *vfsi_map_slot(const struct vfsi_map *map,
                                             uint64_t hash, const char *key)
 {
 	size_t pos = (size_t)hash & (map->size - 1);
