@@ -98,17 +98,18 @@ static uint64_t vfsi_hash(const char *s)
 	return hash ? hash : 1;
 }
 
-static void vfsi_map_insert_slot(struct vfsi_map *map, uint64_t hash,
-				 const char *key, void *value)
+/* Probe once for either a matching key or its insertion point. */
+static struct vfsi_map_slot *vfsi_map_slot(const struct vfsi_map *map,
+                                            uint64_t hash, const char *key)
 {
 	size_t pos = (size_t)hash & (map->size - 1);
+	struct vfsi_map_slot *slot = &map->slots[pos];
 
-	while (map->slots[pos].hash)
+	while (slot->hash && (slot->hash != hash || strcmp(slot->key, key))) {
 		pos = (pos + 1) & (map->size - 1);
-	map->slots[pos].hash = hash;
-	map->slots[pos].key = key;
-	map->slots[pos].value = value;
-	map->used++;
+		slot = &map->slots[pos];
+	}
+	return slot;
 }
 
 static void vfsi_map_grow(struct vfsi_map *map)
@@ -119,11 +120,9 @@ static void vfsi_map_grow(struct vfsi_map *map)
 
 	map->size = old_size ? old_size * 2 : 64;
 	map->slots = new_array0(struct vfsi_map_slot, map->size);
-	map->used = 0;
 	for (i = 0; i < old_size; i++) {
 		if (old[i].hash)
-			vfsi_map_insert_slot(map, old[i].hash, old[i].key,
-					     old[i].value);
+			*vfsi_map_slot(map, old[i].hash, old[i].key) = old[i];
 	}
 	free(old);
 }
@@ -131,36 +130,22 @@ static void vfsi_map_grow(struct vfsi_map *map)
 static void vfsi_map_put(struct vfsi_map *map, const char *key, void *value)
 {
 	uint64_t hash = vfsi_hash(key);
-	size_t pos;
+	struct vfsi_map_slot *slot;
 
 	if (!map->size || (map->used + 1) * 4 >= map->size * 3)
 		vfsi_map_grow(map);
-	pos = (size_t)hash & (map->size - 1);
-	while (map->slots[pos].hash) {
-		if (map->slots[pos].hash == hash && !strcmp(map->slots[pos].key, key)) {
-			map->slots[pos].value = value;
-			return;
-		}
-		pos = (pos + 1) & (map->size - 1);
+	slot = vfsi_map_slot(map, hash, key);
+	if (!slot->hash) {
+		slot->hash = hash;
+		slot->key = key;
+		map->used++;
 	}
-	vfsi_map_insert_slot(map, hash, key, value);
+	slot->value = value;
 }
 
 static void *vfsi_map_get(const struct vfsi_map *map, const char *key)
 {
-	uint64_t hash;
-	size_t pos;
-
-	if (!map->size)
-		return NULL;
-	hash = vfsi_hash(key);
-	pos = (size_t)hash & (map->size - 1);
-	while (map->slots[pos].hash) {
-		if (map->slots[pos].hash == hash && !strcmp(map->slots[pos].key, key))
-			return map->slots[pos].value;
-		pos = (pos + 1) & (map->size - 1);
-	}
-	return NULL;
+	return map->size ? vfsi_map_slot(map, vfsi_hash(key), key)->value : NULL;
 }
 
 /* Reuse dense tables, but release oversized ones after sparse directories.
