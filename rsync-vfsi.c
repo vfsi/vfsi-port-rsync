@@ -202,6 +202,19 @@ static const char *vfsi_eligible_impl(void)
 	return impl;
 }
 
+#ifndef VFSI_DYNAMIC_DIRECTORY_HELPERS
+/* ABI-v3 headers predating the capability helpers. */
+static int vfsi_has_directory_cursors(const vfsi_dynamic_api *api)
+{
+#ifdef VFSI_DIRECTORY_CURSORS_VERSION
+	return api->listdirs_from_cursors && api->dir_cursor_free;
+#else
+	(void)api;
+	return 0;
+#endif
+}
+#endif
+
 static int vfsi_load(void)
 {
 	vfsi_dynamic_api candidate = { 0 };
@@ -216,11 +229,7 @@ static int vfsi_load(void)
 	}
 	if (vfsi_dynamic_load(&candidate, candidate.handle))
 		goto fail;
-	if (!candidate.listdirs
-#ifdef VFSI_DIRECTORY_CURSORS_VERSION
-	 && !(candidate.listdirs_from_cursors && candidate.dir_cursor_free)
-#endif
-	)
+	if (!candidate.listdirs && !vfsi_has_directory_cursors(&candidate))
 		goto fail;
 
 	vfsi_state.bindings = candidate;
@@ -409,11 +418,7 @@ static int vfsi_open_for(const char *path, const char *impl)
 
 static int vfsi_has_cursors(void)
 {
-#ifdef VFSI_DIRECTORY_CURSORS_VERSION
-	return vfsi_state.bindings.listdirs_from_cursors && vfsi_state.bindings.dir_cursor_free;
-#else
-	return 0;
-#endif
+	return vfsi_has_directory_cursors(&vfsi_state.bindings);
 }
 
 static void vfsi_free_cursor(struct vfsi_dir_cursor *cursor)
