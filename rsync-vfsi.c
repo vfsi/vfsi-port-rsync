@@ -59,6 +59,7 @@ struct vfsi_dir {
 	char **names;
 	struct vfsi_entry **entries;
 	size_t nr, alloc;
+	size_t path_len, entry_path_bytes;
 	struct vfsi_dir_cursor *cursor;
 	struct file_struct *file;
 	struct vfsi_dir *prev, *next;
@@ -444,7 +445,8 @@ static struct vfsi_dir *vfsi_add_dir(const char *path, struct file_struct *file)
 {
 	struct vfsi_dir *dir = new0(struct vfsi_dir);
 	dir->path = strdup(path);
-	vfsi_state.dir_path_bytes += strlen(path) + 1;
+	dir->path_len = strlen(path);
+	vfsi_state.dir_path_bytes += dir->path_len + 1;
 	dir->file = file;
 	dir->next = vfsi_state.dirs;
 	if (dir->next)
@@ -470,11 +472,11 @@ static void vfsi_discard_dir(struct vfsi_dir *dir)
 	}
 	for (i = 0; i < dir->nr; i++) {
 		struct vfsi_entry *entry = dir->entries[i];
-		vfsi_state.cached_entries--;
-		vfsi_state.cached_path_bytes -= strlen(entry->path);
 		vfsi_free_cursor(entry->cursor);
 		free(entry);
 	}
+	vfsi_state.cached_entries -= dir->nr;
+	vfsi_state.cached_path_bytes -= dir->entry_path_bytes;
 	vfsi_free_cursor(dir->cursor);
 	if (dir->file && vfsi_state.dirs_by_file) {
 		struct ht_int64_node *slot = hashtable_find(vfsi_state.dirs_by_file,
@@ -490,7 +492,7 @@ static void vfsi_discard_dir(struct vfsi_dir *dir)
 		dir->next->prev = dir->prev;
 	free(dir->names);
 	free(dir->entries);
-	vfsi_state.dir_path_bytes -= strlen(dir->path) + 1;
+	vfsi_state.dir_path_bytes -= dir->path_len + 1;
 	free(dir->path);
 	free(dir);
 	vfsi_state.dirs_nr--;
@@ -530,7 +532,7 @@ static bool vfsi_collect_row(size_t index, const char *path, const char *name,
 	 || attrs->struct_size < sizeof(*attrs) || (child && attrs->ftype != VFSI_NF4DIR))
 		goto invalid;
 	dir = state->dirs[index];
-	dlen = strlen(path);
+	dlen = dir->path_len;
 	nlen = strlen(name);
 	if (dlen >= MAXPATHLEN || nlen >= MAXPATHLEN - dlen - 1)
 		goto invalid;
@@ -554,6 +556,7 @@ static bool vfsi_collect_row(size_t index, const char *path, const char *name,
 	dir->names[dir->nr] = entry->path + dlen;
 	dir->entries[dir->nr++] = entry;
 	vfsi_state.cached_entries++;
+	dir->entry_path_bytes += plen;
 	vfsi_state.cached_path_bytes += plen;
 	return true;
 invalid:
