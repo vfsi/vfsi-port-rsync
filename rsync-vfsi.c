@@ -113,35 +113,32 @@ static inline struct vfsi_map_slot *vfsi_map_slot(const struct vfsi_map *map,
 	return slot;
 }
 
-static void vfsi_map_grow(struct vfsi_map *map)
+/* The active directory owns the entire index. Its bounded entry count
+ * is known before insertion, so size the empty table once without rehashing. */
+static void vfsi_index_dir(struct vfsi_map *map, const struct vfsi_dir *dir)
 {
-	struct vfsi_map_slot *old = map->slots;
-	size_t old_size = map->size;
-	size_t i;
+	size_t i, size = 64;
 
-	map->size = old_size ? old_size * 2 : 64;
-	map->slots = new_array0(struct vfsi_map_slot, map->size);
-	for (i = 0; i < old_size; i++) {
-		if (old[i].hash)
-			*vfsi_map_slot(map, old[i].hash, old[i].key) = old[i];
+	if (!dir->nr)
+		return;
+	while (dir->nr * 4 >= size * 3)
+		size *= 2;
+	if (map->size < size) {
+		free(map->slots);
+		map->slots = new_array0(struct vfsi_map_slot, size);
+		map->size = size;
 	}
-	free(old);
-}
-
-static void vfsi_map_put(struct vfsi_map *map, const char *key, void *value)
-{
-	uint64_t hash = vfsi_hash(key);
-	struct vfsi_map_slot *slot;
-
-	if (!map->size || (map->used + 1) * 4 >= map->size * 3)
-		vfsi_map_grow(map);
-	slot = vfsi_map_slot(map, hash, key);
-	if (!slot->hash) {
-		slot->hash = hash;
-		slot->key = key;
-		map->used++;
+	for (i = 0; i < dir->nr; i++) {
+		struct vfsi_entry *entry = dir->entries[i];
+		uint64_t hash = vfsi_hash(entry->path);
+		struct vfsi_map_slot *slot = vfsi_map_slot(map, hash, entry->path);
+		if (!slot->hash) {
+			slot->hash = hash;
+			slot->key = entry->path;
+			map->used++;
+		}
+		slot->value = entry;
 	}
-	slot->value = value;
 }
 
 static void *vfsi_map_get(const struct vfsi_map *map, const char *key)
@@ -645,7 +642,6 @@ int rsync_vfsi_listdir(const char *path, struct file_struct *file,
 	char absolute[MAXPATHLEN];
 	struct vfsi_dir *dir;
 	const char *impl;
-	size_t i;
 	if (vfsi_state.failed || !(impl = vfsi_eligible_impl())
 	 || !vfsi_absolute_path(path, absolute, sizeof absolute))
 		return 0;
@@ -677,8 +673,7 @@ int rsync_vfsi_listdir(const char *path, struct file_struct *file,
 	if (!dir->loaded && !vfsi_cache_dirs(&dir, 1))
 		return 0;
 	vfsi_state.active = dir;
-	for (i = 0; i < dir->nr; i++)
-		vfsi_map_put(&vfsi_state.entries_by_path, dir->entries[i]->path, dir->entries[i]);
+	vfsi_index_dir(&vfsi_state.entries_by_path, dir);
 	*names = (const char *const *)dir->names;
 	*count = dir->nr;
 	return 1;
