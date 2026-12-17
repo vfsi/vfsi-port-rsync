@@ -1,6 +1,12 @@
 name: Diagnostics
 
 on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: Test archived peers in both roles
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       lint:
@@ -231,6 +237,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Fetch upstream release tags for archived peers
+        run: |
+          # The port does not publish rsync's release tags. The harness checks
+          # each tag against the source commit in old_versions/binaries.json.
+          set --
+          for peer in old_versions/rsync_[0-9]*; do
+            tag=refs/tags/v${peer#old_versions/rsync_}
+            set -- "$@" "$tag:$tag"
+          done
+          git fetch --no-tags https://github.com/RsyncProject/rsync.git "$@"
       - name: Install dependencies
         run: |
           sudo apt-get update
