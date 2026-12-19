@@ -115,12 +115,14 @@ static inline struct vfsi_map_slot *vfsi_map_slot(const struct vfsi_map *map,
 
 /* The active directory owns the entire index. Its bounded entry count
  * is known before insertion, so size the empty table once without rehashing. */
-static void vfsi_index_dir(struct vfsi_map *map, const struct vfsi_dir *dir)
+static void vfsi_index_dir(struct vfsi_map *map, struct vfsi_dir *dir)
 {
-	size_t i, size = 64;
+	size_t i, size = 64, offset = dir->path_len + (dir->path_len != 1);
 
 	if (!dir->nr)
 		return;
+	/* Only the active directory needs a contiguous name vector. */
+	dir->names = new_array(char *, dir->nr);
 	while (dir->nr * 4 >= size * 3)
 		size *= 2;
 	if (map->size < size) {
@@ -132,6 +134,7 @@ static void vfsi_index_dir(struct vfsi_map *map, const struct vfsi_dir *dir)
 		struct vfsi_entry *entry = dir->entries[i];
 		uint64_t hash = vfsi_hash(entry->path);
 		struct vfsi_map_slot *slot = vfsi_map_slot(map, hash, entry->path);
+		dir->names[i] = entry->path + offset;
 		if (!slot->hash) {
 			slot->hash = hash;
 			slot->key = entry->path;
@@ -539,7 +542,6 @@ static bool vfsi_collect_row(size_t index, const char *path, const char *name,
 		goto invalid;
 	if (dir->nr == dir->alloc) {
 		dir->alloc = dir->alloc ? dir->alloc * 2 : 32;
-		dir->names = realloc_array(dir->names, char *, dir->alloc);
 		dir->entries = realloc_array(dir->entries, struct vfsi_entry *, dir->alloc);
 	}
 	/* Keep the pathname and cache record in one allocation/lifetime. */
@@ -550,7 +552,6 @@ static bool vfsi_collect_row(size_t index, const char *path, const char *name,
 	memcpy(entry->path + dlen, name, nlen + 1);
 	entry->attrs = *attrs;
 	entry->cursor = child;
-	dir->names[dir->nr] = entry->path + dlen;
 	dir->entries[dir->nr++] = entry;
 	vfsi_state.cached_entries++;
 	dir->entry_path_bytes += plen;
