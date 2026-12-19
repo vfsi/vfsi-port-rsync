@@ -700,25 +700,30 @@ void rsync_vfsi_remember_dir(struct file_struct *file, const char *path)
 	entry->cursor = NULL;
 }
 
+/* Do not scan sibling links when the first directory is already loaded
+ * or the active directory needs the remaining frontier budget. */
+static struct vfsi_dir *vfsi_prefetch_head(struct file_struct *file)
+{
+	struct vfsi_dir *dir;
+	if (vfsi_state.failed || !vfsi_has_cursors() || !vfsi_state.fs
+	 || vfsi_state.cached_entries >= VFSI_FRONTIER_ENTRIES / 2
+	 || vfsi_state.cached_path_bytes >= VFSI_FRONTIER_BYTES / 2)
+		return NULL;
+	dir = vfsi_find_dir(file);
+	return dir && !dir->loaded && dir->cursor ? dir : NULL;
+}
+
 void rsync_vfsi_prepare_dirs(struct file_struct *const *files, size_t count)
 {
 	struct vfsi_dir *dirs[VFSI_FRONTIER_DIRS], *first;
 	size_t i, nr = 0;
-	if (!count || vfsi_state.failed || !vfsi_has_cursors() || !vfsi_state.fs)
-		return;
-	first = vfsi_find_dir(files[0]);
-	if (!first || first->loaded || !first->cursor)
-		return;
-	/* Keep a reserve for the directory rsync is about to consume. Cold sibling
-	 * snapshots share one global quota, rather than multiplying by tree depth. */
-	if (vfsi_state.cached_entries >= VFSI_FRONTIER_ENTRIES / 2
-	 || vfsi_state.cached_path_bytes >= VFSI_FRONTIER_BYTES / 2)
+	if (!count || !(first = vfsi_prefetch_head(files[0])))
 		return;
 	for (i = 0; i < count && i < 256 && nr < VFSI_FRONTIER_DIRS; i++) {
 		struct vfsi_dir *dir;
 		if (!S_ISDIR(files[i]->mode) || files[i]->flags & FLAG_MOUNT_DIR)
 			continue;
-		dir = vfsi_find_dir(files[i]);
+		dir = i ? vfsi_find_dir(files[i]) : first;
 		if (dir && !dir->loaded && dir->cursor) {
 			size_t j;
 			for (j = 0; j < nr && dirs[j] != dir; j++) {}
@@ -735,12 +740,8 @@ void rsync_vfsi_prepare_dirs(struct file_struct *const *files, size_t count)
 void rsync_vfsi_prepare_siblings(struct file_struct *const *files, int next)
 {
 	struct file_struct *cohort[VFSI_FRONTIER_DIRS];
-	struct vfsi_dir *first;
 	size_t nr = 0, inspected = 0;
-	if (next < 0 || vfsi_state.failed || !vfsi_has_cursors() || !vfsi_state.fs)
-		return;
-	first = vfsi_find_dir(files[next]);
-	if (!first || first->loaded || !first->cursor)
+	if (next < 0 || !vfsi_prefetch_head(files[next]))
 		return;
 	while (next >= 0 && nr < VFSI_FRONTIER_DIRS && inspected++ < 256) {
 		struct file_struct *candidate = files[next];
