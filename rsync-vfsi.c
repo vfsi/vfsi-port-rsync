@@ -568,14 +568,6 @@ static bool vfsi_collect_indexed(size_t index, const char *dir, const char *name
 	return vfsi_collect_row(index, dir, name, attrs, NULL, data);
 }
 
-#ifdef VFSI_DIRECTORY_CURSORS_VERSION
-static bool vfsi_collect_cursor(size_t index, const char *dir, const char *name,
-		const struct vfsi_attrs *attrs, struct vfsi_dir_cursor *child, void *data)
-{
-	return vfsi_collect_row(index, dir, name, attrs, child, data);
-}
-#endif
-
 /* Publish only complete bounded cohorts. Pending sibling listings survive a
  * descent into another subtree; accepted child cursors outlive entry caches. */
 static int vfsi_cache_dirs(struct vfsi_dir **dirs, size_t count)
@@ -605,7 +597,7 @@ static int vfsi_cache_dirs(struct vfsi_dir **dirs, size_t count)
 			retained += cursors[i] != NULL;
 		}
 		rc = vfsi_state.bindings.listdirs_from_cursors(vfsi_state.fs, paths,
-			cursors, count, &options, vfsi_collect_cursor, &state, results);
+			cursors, count, &options, vfsi_collect_row, &state, results);
 		for (i = 0; i < count; i++)
 			dirs[i]->cursor = cursors[i];
 	} else
