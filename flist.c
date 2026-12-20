@@ -2468,15 +2468,8 @@ static void send_directory(int f, struct file_list *flist, char *fbuf, int len,
 	 * yes", admin-only) -- or a non-daemon --insecure-links -- uses the legacy
 	 * opendir() too, restoring the pre-hardening enumeration (re-opening the
 	 * escape; documented). */
-	if (!using_vfsi && f >= 0 && !symlink_optout_allowed() && (secure_relpath_active()
-		    || !(copy_links || copy_unsafe_links || copy_dirlinks || insecure_links)))
-		d = secure_opendir(fbuf);
-	else if (!using_vfsi)
-		d = opendir(fbuf);
-#else
 	if (!using_vfsi)
-		d = opendir(fbuf);
-#endif
+		d = open_scan_directory(fbuf, f >= 0);
 	if (!using_vfsi && !d) {
 		if (errno == ENOENT) {
 			if (am_sender) /* Can abuse this for vanished error w/ENOENT: */
