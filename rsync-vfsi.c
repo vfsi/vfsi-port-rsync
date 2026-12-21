@@ -54,7 +54,6 @@ struct vfsi_map {
 /* Child cursors are optional even when building against an older ABI-v3 SDK. */
 struct vfsi_dir_cursor;
 struct vfsi_dir {
-	char *path;
 	char **names;
 	struct vfsi_entry **entries;
 	size_t nr, alloc;
@@ -63,6 +62,7 @@ struct vfsi_dir {
 	struct file_struct *file;
 	struct vfsi_dir *prev, *next;
 	int loaded;
+	char path[];
 };
 
 struct vfsi_entry {
@@ -441,9 +441,10 @@ static struct vfsi_dir *vfsi_find_dir(struct file_struct *file)
 
 static struct vfsi_dir *vfsi_add_dir(const char *path, struct file_struct *file)
 {
-	struct vfsi_dir *dir = new0(struct vfsi_dir);
-	dir->path = strdup(path);
-	dir->path_len = strlen(path);
+	size_t len = strlen(path);
+	struct vfsi_dir *dir = (struct vfsi_dir *)new_array0(char, sizeof(*dir) + len + 1);
+	memcpy(dir->path, path, len + 1);
+	dir->path_len = len;
 	vfsi_state.dir_path_bytes += dir->path_len + 1;
 	dir->file = file;
 	dir->next = vfsi_state.dirs;
@@ -491,7 +492,6 @@ static void vfsi_discard_dir(struct vfsi_dir *dir)
 	free(dir->names);
 	free(dir->entries);
 	vfsi_state.dir_path_bytes -= dir->path_len + 1;
-	free(dir->path);
 	free(dir);
 	vfsi_state.dirs_nr--;
 	/* rsync's hash table retains keys whose data is cleared. Rebuild when
