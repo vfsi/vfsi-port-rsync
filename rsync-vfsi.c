@@ -42,8 +42,7 @@ enum {
 
 struct vfsi_map_slot {
 	uint64_t hash;
-	const char *key;
-	void *value;
+	struct vfsi_entry *entry;
 };
 
 struct vfsi_map {
@@ -106,7 +105,7 @@ static inline struct vfsi_map_slot *vfsi_map_slot(const struct vfsi_map *map,
 	size_t pos = (size_t)hash & (map->size - 1);
 	struct vfsi_map_slot *slot = &map->slots[pos];
 
-	while (slot->hash && (slot->hash != hash || strcmp(slot->key, key))) {
+	while (slot->hash && (slot->hash != hash || strcmp(slot->entry->path, key))) {
 		pos = (pos + 1) & (map->size - 1);
 		slot = &map->slots[pos];
 	}
@@ -137,16 +136,15 @@ static void vfsi_index_dir(struct vfsi_map *map, struct vfsi_dir *dir)
 		dir->names[i] = entry->path + offset;
 		if (!slot->hash) {
 			slot->hash = hash;
-			slot->key = entry->path;
 			map->used++;
 		}
-		slot->value = entry;
+		slot->entry = entry;
 	}
 }
 
-static void *vfsi_map_get(const struct vfsi_map *map, const char *key)
+static struct vfsi_entry *vfsi_map_get(const struct vfsi_map *map, const char *key)
 {
-	return map->size ? vfsi_map_slot(map, vfsi_hash(key), key)->value : NULL;
+	return map->size ? vfsi_map_slot(map, vfsi_hash(key), key)->entry : NULL;
 }
 
 /* Reuse dense tables, but release oversized ones after sparse directories.
