@@ -87,15 +87,21 @@ static struct {
 #define VFSI_FRONTIER_ENTRIES 200000
 #define VFSI_FRONTIER_BYTES (64 * 1024 * 1024)
 
-static uint64_t vfsi_hash(const char *s)
-{
-	uint64_t hash = UINT64_C(1469598103934665603);
+#define VFSI_HASH_INIT UINT64_C(1469598103934665603)
 
+static uint64_t vfsi_hash_update(uint64_t hash, const char *s)
+{
 	while (*s) {
 		hash ^= (unsigned char)*s++;
 		hash *= UINT64_C(1099511628211);
 	}
-	return hash ? hash : 1;
+	return hash;
+}
+
+static uint64_t vfsi_hash_key(uint64_t prefix, const char *name)
+{
+	uint64_t hash = vfsi_hash_update(prefix, name);
+	return hash ? hash : 1; /* Zero marks an unused slot. */
 }
 
 /* Probe once for either a matching key or its insertion point. */
@@ -117,9 +123,14 @@ static inline struct vfsi_map_slot *vfsi_map_slot(const struct vfsi_map *map,
 static void vfsi_index_dir(struct vfsi_map *map, struct vfsi_dir *dir)
 {
 	size_t i, size = 64, offset = dir->path_len + (dir->path_len != 1);
+	uint64_t prefix;
 
 	if (!dir->nr)
 		return;
+	/* All keys share the directory prefix, including the separator. */
+	prefix = vfsi_hash_update(VFSI_HASH_INIT, dir->path);
+	if (dir->path_len != 1)
+		prefix = vfsi_hash_update(prefix, "/");
 	/* Only the active directory needs a contiguous name vector. */
 	dir->names = new_array(char *, dir->nr);
 	while (dir->nr * 4 >= size * 3)
@@ -131,7 +142,7 @@ static void vfsi_index_dir(struct vfsi_map *map, struct vfsi_dir *dir)
 	}
 	for (i = 0; i < dir->nr; i++) {
 		struct vfsi_entry *entry = dir->entries[i];
-		uint64_t hash = vfsi_hash(entry->path);
+		uint64_t hash = vfsi_hash_key(prefix, entry->path + offset);
 		struct vfsi_map_slot *slot = vfsi_map_slot(map, hash, entry->path);
 		dir->names[i] = entry->path + offset;
 		if (!slot->hash) {
@@ -144,7 +155,7 @@ static void vfsi_index_dir(struct vfsi_map *map, struct vfsi_dir *dir)
 
 static struct vfsi_entry *vfsi_map_get(const struct vfsi_map *map, const char *key)
 {
-	return map->size ? vfsi_map_slot(map, vfsi_hash(key), key)->entry : NULL;
+	return map->size ? vfsi_map_slot(map, vfsi_hash_key(VFSI_HASH_INIT, key), key)->entry : NULL;
 }
 
 /* Reuse dense tables, but release oversized ones after sparse directories.
